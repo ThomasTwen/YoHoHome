@@ -829,7 +829,12 @@ function updateTrickStructure() {
 	if (currentRound > editingRound) {
 		var myString = "<div id=\"trickInstructionString\" class=\"trickInstructionString\">Edit tricks for Round " + editingRound + ":</div>";
 	} else {
-		var myString = "<div id=\"trickInstructionString\" class=\"trickInstructionString\">Round " + currentRound + ": Enter Tricks Won</div>";
+		//show number of bids in trick screen for the current round
+		var totalCurrentBids = 0;
+		for (var j = 0; j < players.length; j++) {
+			totalCurrentBids += gameData[editingRound][j][0];
+		}
+		var myString = "<div id=\"trickInstructionString\" class=\"trickInstructionString\">Round " + currentRound + " (" + totalCurrentBids+ " bids): Enter Tricks Won</div>";
 	}
 	for (var i = 0; i < players.length; i++) {
 		myString += "<div class=\"playerBoxMargin trickUserBox\"><div class=\"trickPlayerColorBox\"><div class=\"trickNameBox\" onclick=\"showBidEdit(true)\">" + players[i] + "</div><div class=\"trickNameInfoBox\">Bid:&nbsp;<div class=\"trickViewBidEditButton\"><img onclick=\"trickViewEditBidClick(this, " + i + ", 0)\" src=\"" + minusIconBase64 + "\"/>&nbsp;</div><span>" + gameData[editingRound][i][0] + "</span>";
