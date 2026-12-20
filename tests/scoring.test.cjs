@@ -8,7 +8,7 @@ const { runInNewContext } = require('node:vm');
 const html = readFileSync(join(__dirname, '..', 'YoHoHome.html'), 'utf8');
 const script = html.match(/<script id="scoring">([\s\S]*?)<\/script>/);
 assert.ok(script, 'The offline build must contain the scoring script');
-const { fresh, restore, score, standings, toClassic, changes } = runInNewContext(script[1] + '\nScoring');
+const { fresh, restore, score, standings, toClassic, changes, trickCount } = runInNewContext(script[1] + '\nScoring');
 const names = ['Mary', 'Bonny', 'Graybeard'];
 const check = (actual, expected) => assert.deepEqual(structuredClone(actual), expected);
 
@@ -62,6 +62,63 @@ test('modern keeps 14s, captures, penalties and two-way conditional alliances', 
   game.gameData[5][0][1] = 0;
   check(score(game, 5, 0), { base: -20, bonus: -10, total: -30, potential: 180 });
   assert.equal(score(game, 5, 1).total, 50);
+});
+
+test('a Kraken can swallow the only trick without changing bids or zero-bid stakes', () => {
+  const game = fresh(names, 'modern');
+  game.gameData[1].forEach(row => row[0] = 0);
+  game.gameData[1][1][0] = 1;
+  check(trickCount(game, 1), { won: 0, expected: 1, kraken: false });
+  game.kraken[1] = true;
+  check(trickCount(game, 1), { won: 0, expected: 0, kraken: true });
+  assert.equal(score(game, 1, 0).total, 10);
+  assert.equal(score(game, 1, 1).total, -10);
+  check(trickCount(game, 2), { won: 0, expected: 2, kraken: false });
+});
+
+test('the Kraken lowers the expected count by exactly one, even with missing or extra tricks', () => {
+  const game = fresh(names, 'modern');
+  game.kraken[10] = true;
+  game.gameData[10][0].splice(0, 2, 8, 8);
+  game.gameData[10][2][0] = 0;
+  for (const extra of [0, 1, 2]) {
+    game.gameData[10][1][1] = extra;
+    check(trickCount(game, 10), { won: 8 + extra, expected: 9, kraken: true });
+  }
+  assert.equal(score(game, 10, 2).total, 100);
+  game.kraken[10] = false;
+  check(trickCount(game, 10), { won: 10, expected: 10, kraken: false });
+});
+
+test('Kraken records survive a mid-round reload and stay out of classic scoring', () => {
+  const game = fresh(names, 'modern');
+  game.currentRound = 2;
+  game.currentGameView = 1;
+  for (const r of [1, 2]) {
+    game.kraken[r] = true;
+    game.gameData[r].forEach(row => row[0] = 0);
+  }
+  const resumed = restore(JSON.parse(JSON.stringify(game)));
+  const classic = toClassic(resumed);
+  for (const r of [1, 2]) {
+    check(trickCount(resumed, r), { won: 0, expected: r - 1, kraken: true });
+    assert.equal(classic.kraken[r], false);
+    classic.kraken[r] = true;
+    check(trickCount(classic, r), { won: 0, expected: r, kraken: false });
+  }
+});
+
+test('missing or malformed Kraken flags never infer a swallowed trick from a short round', () => {
+  const game = fresh(names, 'modern');
+  game.gameData[1].forEach(row => row[0] = 0);
+  game.currentRound = 2;
+  delete game.edition;
+  delete game.kraken;
+  const malformed = Array(11).fill(false);
+  malformed[1] = 'true';
+  for (const save of [game, { ...game, kraken: true }, { ...game, kraken: malformed }]) {
+    check(trickCount(restore(save), 1), { won: 0, expected: 1, kraken: false });
+  }
 });
 
 test('leaderboard, chart sources and history reflect ties and edits to earlier rounds', () => {
@@ -204,4 +261,15 @@ test('final review includes corrected captures even on missed bids and skips una
     ] }
   ]);
   assert.equal(game.gameData[1][0][5], 1);
+});
+
+test('the creator halo matches Thomas and his full name, never a partial match', () => {
+  const halo = html.match(/<script id="halo">([\s\S]*?)<\/script>/);
+  assert.ok(halo, 'The offline build must contain the halo script');
+  const isThomas = runInNewContext(halo[1] + '\nisThomas');
+  for (const name of [' Thomas ', 'THOMAS', 'Thomas Twenhöven', 'Thomas Twenhoeven',
+    'Thomas Twenhoven', 'Thomas Twenho\u0308ven']) assert.equal(isThomas(name), true, name);
+  for (const name of ['', 'Tom', 'Thomasina', 'St Thomas', 'Thomas Smith']) {
+    assert.equal(isThomas(name), false, name);
+  }
 });
